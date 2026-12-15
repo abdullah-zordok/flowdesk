@@ -1445,3 +1445,38 @@ test("only an accepted amendment adds to the client's aging, previous entries ar
   );
   validate(s);
 });
+
+for (const [date, used] of [
+  [13, 8],
+  [15, 11],
+]) {
+  test(
+    "Sunday studio load, capacity and persisted undo on December " + date,
+    (t) => {
+      t.mock.method(Date, "now", () => Date.UTC(2026, 11, date, 9));
+      const s = seed(),
+        p = { owner: 0, date: "2026-12-13" };
+      const c = cell(s, p);
+      assert.equal(c.used, used);
+      assert.equal(c.unknown, 0);
+      assert.equal(
+        c.items.some((j) => j.key === "5-0"),
+        date === 15,
+      );
+      const projection = portal(s.deals[4]);
+      s.notes[s.deals[4].client].push("PRIVATE_CONTACT_16");
+      const set = (hours) =>
+        commit(s, 0, stamp(s), { kind: "capacity", ...p, hours });
+      const initial = set(9.25);
+      const undo = set(0);
+      assert.equal(cell(s, p).capacity, 0);
+      assert.throws(() => revert(s, 0, initial));
+      revert(s, 0, undo);
+      const stored = validate(JSON.parse(JSON.stringify(s)));
+      assert.equal(cell(stored, p).capacity, 9.25);
+      assert.equal(cell(stored, p).free, 9.25 - used);
+      assert.throws(() => revert(stored, 0, undo));
+      assert.deepEqual(portal(s.deals[4]), projection);
+    },
+  );
+}

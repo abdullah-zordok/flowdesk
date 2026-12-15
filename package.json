@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "node local.mjs dev",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && npm run build:api",
     "edge15": "npm run build && node qa/fifteenth.mjs edge",
     "round15": "npm test && npm run build && node qa/fifteenth.mjs final && node qa/regression15.mjs",
     "edge14": "npm run build && node qa/fourteenth.mjs edge",
@@ -15,45 +15,38 @@
     "round12": "npm test && npm run build && node qa/twelfth.mjs final && node qa/regression12.mjs",
     "edge11": "npm run build && node qa/eleventh.mjs edge",
     "round11": "npm test && npm run build && node qa/eleventh.mjs final && node qa/regression11.mjs",
-    "edge10":"npm run build && node qa/tenth.mjs edge",
+    "edge10": "npm run build && node qa/tenth.mjs edge",
     "round10": "npm test && npm run build && node qa/tenth.mjs final && node qa/ninth.mjs && node qa/eighth.mjs && node qa/seventh.mjs && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
     "round9": "npm test && npm run build && node qa/ninth.mjs && node qa/eighth.mjs && node qa/seventh.mjs && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
     "round8": "npm test && npm run build && node qa/eighth.mjs && node qa/seventh.mjs && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
-    "round7":"npm test && npm run build && node qa/seventh.mjs && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
+    "round7": "npm test && npm run build && node qa/seventh.mjs && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
     "round6": "npm test && npm run build && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
     "round5": "npm test && npm run build && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
     "round4": "npm test && npm run build && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
     "round3": "npm test && npm run build && node qa/third.mjs && node qa/smoke.mjs",
     "verify": "npm run build && npm test && node qa/smoke.mjs",
     "test": "node --test qa/domain.test.mjs",
-    "preview": "node local.mjs preview"
+    "preview": "node local.mjs preview",
+    "build:api": "tsc -p tsconfig.backend.json && node server/build.mjs",
+    "test:api": "node --experimental-strip-types --test qa/domain-cloud.test.mjs && node --experimental-strip-types qa/cloud.mjs",
+    "preview:api": "node server/preview.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-arabic": "^5.2.0",
+    "drizzle-orm": "^0.45.1",
+    "lucide-react": "^0.562.0",
+    "postgres": "^3.4.11",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "lucide-react": "^0.562.0",
-    "@fontsource-variable/noto-sans-arabic": "^5.2.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "vite": "^7",
+    "playwright": "^1.57.0",
     "typescript": "^5.9",
-    "playwright": "^1.57.0"
+    "vite": "^7",
+    "esbuild": "0.28.2"
   }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

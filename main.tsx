@@ -163,6 +163,8 @@ import {
   distribute,
   splitWindow,
 } from "./impact.ts";
+import { useLayoutEffect } from "react";
+import { syncCloud } from "./workspaceCloud.ts";
 import { listen, transact } from "./store";
 import "@fontsource-variable/noto-sans-arabic";
 import "./style.css";
@@ -2177,6 +2179,7 @@ function App() {
   id = Number(parts[2]) || 0;
   const d = s?.deals.find((a) => a.id === id);
   const guest = path === "portal";
+  useLayoutEffect(() => syncCloud(!!s && !failed && !guest && actor === 0), [guest, actor, !!s, failed]);
   const review = new URLSearchParams(location.search).get("review");
   const reviewing =
     review !== null && (guest || path === "projects") && d?.stage === 3;
@@ -2260,8 +2263,8 @@ function App() {
       <footer className="between wrap">
         <small>
           {t(
-            "مساحة تجريبية · جميع البيانات افتراضية ومحلية",
-            "Demo workspace · Fictional, local data",
+            "مساحة تجريبية · بيانات وهمية فقط",
+            "Demo workspace · Fictional data only",
           )}
         </small>
         {!guest && !actor && (
