@@ -1,0 +1,59 @@
+{
+  "name": "flowdesk",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node local.mjs dev",
+    "build": "tsc --noEmit && vite build",
+    "edge15": "npm run build && node qa/fifteenth.mjs edge",
+    "round15": "npm test && npm run build && node qa/fifteenth.mjs final && node qa/regression15.mjs",
+    "edge14": "npm run build && node qa/fourteenth.mjs edge",
+    "round14": "npm test && npm run build && node qa/fourteenth.mjs final && node qa/regression14.mjs",
+    "edge13": "npm run build && node qa/thirteenth.mjs edge",
+    "round13": "npm test && npm run build && node qa/thirteenth.mjs final && node qa/regression13.mjs",
+    "edge12": "npm run build && node qa/twelfth.mjs edge",
+    "round12": "npm test && npm run build && node qa/twelfth.mjs final && node qa/regression12.mjs",
+    "edge11": "npm run build && node qa/eleventh.mjs edge",
+    "round11": "npm test && npm run build && node qa/eleventh.mjs final && node qa/regression11.mjs",
+    "edge10":"npm run build && node qa/tenth.mjs edge",
+    "round10": "npm test && npm run build && node qa/tenth.mjs final && node qa/ninth.mjs && node qa/eighth.mjs && node qa/seventh.mjs && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
+    "round9": "npm test && npm run build && node qa/ninth.mjs && node qa/eighth.mjs && node qa/seventh.mjs && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
+    "round8": "npm test && npm run build && node qa/eighth.mjs && node qa/seventh.mjs && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
+    "round7":"npm test && npm run build && node qa/seventh.mjs && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
+    "round6": "npm test && npm run build && node qa/sixth.mjs && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
+    "round5": "npm test && npm run build && node qa/fifth.mjs && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
+    "round4": "npm test && npm run build && node qa/fourth.mjs && node qa/third.mjs && node qa/smoke.mjs",
+    "round3": "npm test && npm run build && node qa/third.mjs && node qa/smoke.mjs",
+    "verify": "npm run build && npm test && node qa/smoke.mjs",
+    "test": "node --test qa/domain.test.mjs",
+    "preview": "node local.mjs preview"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "lucide-react": "^0.562.0",
+    "@fontsource-variable/noto-sans-arabic": "^5.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "vite": "^7",
+    "typescript": "^5.9",
+    "playwright": "^1.57.0"
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
