@@ -21,6 +21,17 @@ async function replace(data?: Data) {
     }
   }, true);
 }
+function positionToolbar(host: HTMLElement, destination: HTMLElement) {
+  if (host.parentElement !== destination) destination.append(host);
+  const launch = host.shadowRoot?.querySelector<HTMLButtonElement>("#launch");
+  if (!launch) return;
+  launch.title = document.documentElement.lang === "ar" ? "الحفظ السحابي" : "Cloud save";
+  launch.setAttribute("aria-label", launch.title);
+  launch.style.borderRadius = "var(--cloud-radius, 0 14px 14px 0)";
+  launch.style.minWidth = "var(--cloud-size, 0px)";
+  launch.style.minHeight = "var(--cloud-size, 0px)";
+}
+
 export function syncCloud(manager: boolean) {
   enabled = manager;
   if (!permitted()) {
@@ -28,8 +39,9 @@ export function syncCloud(manager: boolean) {
     host?.remove();
     return;
   }
+  const destination = document.getElementById("clientCloud") ?? document.getElementById("workspaceCloud") ?? document.body;
   if (host) {
-    if (!host.isConnected) document.body.append(host);
+    positionToolbar(host, destination);
     return;
   }
   mountCloud({
@@ -56,6 +68,7 @@ export function syncCloud(manager: boolean) {
         : "Saved deals · " + data.deals.length,
   });
   host = document.getElementById("labs-cloud");
+  if (host) positionToolbar(host, destination);
   const dialog = host?.shadowRoot?.querySelector("dialog");
   if (dialog) {
     const notice = document.createElement("p");

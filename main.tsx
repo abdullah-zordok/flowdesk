@@ -174,7 +174,7 @@ let en = false,
   path = "",
   id = 0,
   refresh = () => {},
-  notify = (msg: string) => {},
+  notify = (msg: string, error = false) => {},
   load = async () => {};
 function readRole() {
   try {
@@ -206,6 +206,7 @@ const money = (n: number) =>
     minimumFractionDigits: n % 100 ? 2 : 0,
   }).format(n / 100);
 function go(url: string) {
+  notify("");
   history.pushState({}, "", url);
   window.scrollTo(0, 0);
   refresh();
@@ -215,19 +216,21 @@ function find(data: Data, key: number) {
   if (!d) throw Error();
   return d;
 }
-async function change(fn: (data: Data) => void, next?: string) {
+async function change(fn: (data: Data) => void, next?: string, inlineFeedback = false) {
   try {
     s = await transact(fn);
     if (next) go(next);
     else refresh();
-    notify(t("تم الحفظ", "Saved"));
+    if (!inlineFeedback) notify(t("تم الحفظ", "Saved"));
     return true;
   } catch {
+    if (inlineFeedback) return false;
     notify(
       t(
         "تعذّر الحفظ. راجع القيم والتبعيات أو حدّث الصفحة.",
         "Cannot save. Check values and dependencies or reload.",
       ),
+      true,
     );
     return false;
   }
@@ -326,7 +329,7 @@ function Events({ events }: { events: Data["events"] }) {
     <div className="events">
       {!events.length && <Empty />}
       {events.map((e, i) => (
-        <button key={i} onClick={() => go("/pipeline/" + e.id)}>
+        <button key={i} data-report={"event-" + e.id + "-" + e.time + "-" + i} onClick={() => go("/pipeline/" + e.id)}>
           <span className="dot" />
           <span>
             {l(e.text)}
@@ -804,8 +807,12 @@ function Desk() {
   const [mobile, expand] = state(!!id);
   const previous = useRef<HTMLButtonElement | null>(null);
   function focusRow() {
-    const el = previous.current;
-    if (el) requestAnimationFrame(() => el.focus());
+    const el = previous.current ?? document.querySelector<HTMLButtonElement>(".record.selected");
+    requestAnimationFrame(() => {
+      if (!el?.isConnected) return;
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: "nearest" });
+    });
   }
   const title = projects
     ? t("المشاريع", "Projects")
@@ -1918,110 +1925,228 @@ function Project({ d }: { d: Deal }) {
     </>
   );
 }
+// The on-screen keyboard can shrink the visual viewport without resizing the page.
+function useNoteViewport(client: number, role: number) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const textarea = field.current;
+    const form = textarea?.form;
+    if (!textarea || !form) return;
+    const viewport = window.visualViewport;
+    let frame = 0;
+    function reveal() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!form || !textarea || document.activeElement !== textarea) return;
+        const top = (viewport?.offsetTop ?? 0) + 12;
+        const height = (viewport?.height ?? window.innerHeight) - 24;
+        const box = form.getBoundingClientRect();
+        const target = box.height <= height ? box : textarea.getBoundingClientRect();
+        const delta = target.top < top
+          ? target.top - top
+          : Math.min(target.top - top, Math.max(0, target.bottom - top - height));
+        if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+      });
+    }
+    const observer = new ResizeObserver(reveal);
+    observer.observe(form);
+    textarea.addEventListener("focus", reveal);
+    viewport?.addEventListener("resize", reveal);
+    window.addEventListener("resize", reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      textarea.removeEventListener("focus", reveal);
+      viewport?.removeEventListener("resize", reveal);
+      window.removeEventListener("resize", reveal);
+    };
+  }, [client, role]);
+  return field;
+}
+
 function Clients() {
   const [query, set] = state(""),
     [owner, assign] = state(-1),
     [sort, toggle] = state(false),
-    [note, write] = state(""),
-    [c, pick] = state(0);
+    [drafts, setDrafts] = state<Record<number, string>>({}),
+    [feedback, setFeedback] = state<Record<number, "saving" | "saved" | "error" | "">>({}),
+    [c, pick] = state<number>(() => {
+      const saved = window.history.state?.client;
+      return Number.isInteger(saved) && clients[saved] ? saved : 0;
+    });
+  const noteField = useNoteViewport(c, actor);
+  const profileTitle = useRef<HTMLHeadingElement>(null);
+  const note = drafts[c] ?? "";
+  const busy = feedback[c] === "saving";
+  const locks = useRef(new Set<number>());
+  function write(value: string) {
+    setDrafts((current) => ({ ...current, [c]: value }));
+    setFeedback((current) => ({ ...current, [c]: "" }));
+  }
+  const search = query.trim().toLowerCase();
+  const filtered = query !== "" || owner !== -1;
   const list = clients
     .map((x, i) => ({ name: l(x), i }))
     .filter(
       ({ name, i }) =>
-        (name + l(contacts[i])).toLowerCase().includes(query.toLowerCase()) &&
+        [clients[i], contacts[i]].flat().join(" ").toLowerCase().includes(search) &&
         (owner < 0 || s.deals.some((a) => a.client === i && a.owner === owner)),
     );
   if (sort) list.sort((a, b) => a.name.localeCompare(b.name, locale()));
   const deals = s.deals.filter((x) => x.client === c);
   return (
     <>
-      <h1>{t("العملاء", "Clients")}</h1>
-      <div className="between wrap">
+      <div className="between clientsTitle">
+        <h1>{t("العملاء", "Clients")}</h1>
+        <div id="clientCloud" />
+      </div>
+      <div className="between wrap clientTools">
         <Filter {...{ query, set, owner, assign }} />
-        <button onClick={() => toggle(!sort)}>
+        <div className="actions">
+        {filtered && (
+          <button className="clearClients link" onClick={() => {
+            set("");
+            assign(-1);
+            document.querySelector<HTMLInputElement>(".clientTools input")?.focus();
+          }}>
+            <X />{t("مسح الفلاتر", "Clear filters")}
+          </button>
+        )}
+        <button aria-pressed={sort} onClick={() => toggle(!sort)}>
           {sort
             ? t("حسب الإضافة", "By creation")
             : t("ترتيب أبجدي", "Alphabetical")}
         </button>
+        </div>
       </div>
-      <div className="columns">
+      <div className="columns directory">
         <section className="box pad">
           {!list.length && <Empty />}
           {list.map(({ name, i }) => (
             <button
               className={"wide " + (c === i ? "selected" : "")}
               key={i}
-              onClick={() => {
+              aria-pressed={c === i}
+              aria-controls="clientProfile"
+              onClick={(event) => {
                 pick(i);
-                write("");
+                if (event.detail === 0) {
+                  requestAnimationFrame(() => profileTitle.current?.focus());
+                }
+                window.history.replaceState({ ...window.history.state, client: i }, "");
               }}
             >
               <Mark i={i} />
-              {name} · {l(contacts[i])}
+              <span className="clientIdentity"><strong>{name}</strong><small>{l(contacts[i])}</small></span>
             </button>
           ))}
         </section>
-        {list.some((a) => a.i === c) && (
-          <section className="box pad">
-            <h2>{l(clients[c])}</h2>
-            <p>{l(contacts[c])}</p>
-            {deals.map((a) => (
-              <button
-                className="wide"
-                key={a.id}
-                onClick={() => go("/pipeline/" + a.id)}
-              >
-                <Badge d={a} />
-                {l(a.name)}
-              </button>
-            ))}
-            <a
-              download="brief.txt"
-              href={
-                "data:text/plain;charset=utf-8," +
-                encodeURIComponent(
-                  l(clients[c]) +
-                    " · " +
-                    t("ملخص تجريبي", "Demo brief") +
-                    "\n" +
-                    deals.map((a) => l(a.name)).join("\n"),
-                )
-              }
-            >
-              {t("تنزيل ملخص تجريبي", "Download demo brief")}
-            </a>
-            <h3>{t("سجل التواصل الداخلي", "Internal contact notes")}</h3>
-            {s.notes[c].map((a, i) => (
-              <p key={i}>{a}</p>
-            ))}
-            {!actor && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (
-                    await change((data) => {
-                      data.notes[c].push(note);
-                      log(data, deals[0].id, ["سُجل تواصل", "Contact logged"]);
-                    })
-                  )
-                    write("");
-                }}
-              >
-                <textarea
-                  aria-label={t("ملاحظة داخلية", "Internal note")}
-                  value={note}
-                  onChange={(e) => write(e.target.value)}
-                />
-                <button disabled={!note.trim()} className="outline">
-                  {t("حفظ الملاحظة", "Save note")}
-                </button>
-              </form>
+          <section id="clientProfile" className="box pad clientProfile" aria-label={l(clients[c])}>
+            {!list.some((a) => a.i === c) && (
+              <div className="outsideResults line" role="status">
+                <CircleAlert />
+                {t("الملف المفتوح خارج نتائج البحث", "Open profile outside results")} · {l(clients[c])}
+              </div>
             )}
+            <div className="between wrap">
+              <div className="line">
+                <Mark i={c} />
+                <div>
+                  <h2 ref={profileTitle} tabIndex={-1}>{l(clients[c])}</h2>
+                  <small>{l(contacts[c])}</small>
+                </div>
+              </div>
+              <a
+                download="brief.txt"
+                href={
+                  "data:text/plain;charset=utf-8," +
+                  encodeURIComponent(
+                    l(clients[c]) +
+                      " · " +
+                      t("ملخص تجريبي", "Demo brief") +
+                      "\n" +
+                      deals.map((a) => l(a.name)).join("\n"),
+                  )
+                }
+              >
+                {t("تنزيل ملخص تجريبي", "Download demo brief")}
+              </a>
+            </div>
+            <div className="profileBody">
+              <div>
+                <h3>{t("الفرص", "Opportunities")}</h3>
+                {deals.map((a) => (
+                  <button
+                    className="wide"
+                    key={a.id}
+                    onClick={() => go("/pipeline/" + a.id)}
+                  >
+                    <Badge d={a} />
+                    <span>{l(a.name)}</span>
+                  </button>
+                ))}
+              </div>
+              <div>
+                <h3>{t("سجل التواصل الداخلي", "Internal contact notes")}</h3>
+                {s.notes[c].map((a, i) => (
+                  <p key={i} dir="auto">{a}</p>
+                ))}
+                {!actor && (
+                  <form
+                    key={c}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!note.trim() || locks.current.has(c)) return;
+                      const actions = e.currentTarget.querySelector(".noteActions");
+                      const fromButton = document.activeElement === e.currentTarget.querySelector("button");
+                      locks.current.add(c);
+                      setFeedback((current) => ({ ...current, [c]: "saving" }));
+                      const saved = await change((data) => {
+                        data.notes[c].push(note.trim());
+                        log(data, deals[0].id, ["سُجل تواصل", "Contact logged"]);
+                      }, undefined, true);
+                      locks.current.delete(c);
+                      if (saved) setDrafts((current) => ({ ...current, [c]: "" }));
+                      setFeedback((current) => ({ ...current, [c]: saved ? "saved" : "error" }));
+                      requestAnimationFrame(() => {
+                        if (!actions?.isConnected) return;
+                        if (fromButton && document.activeElement === document.body) {
+                          actions.querySelector<HTMLElement>("[role=status]")?.focus({ preventScroll: true });
+                        }
+                        actions.scrollIntoView({ block: "nearest" });
+                      });
+                    }}
+                  >
+                    <textarea
+                      aria-label={t("ملاحظة داخلية", "Internal note")}
+                      ref={noteField}
+                      dir="auto"
+                      readOnly={busy}
+                      placeholder={t("اكتب ملاحظة للفريق", "Write a note for the team")}
+                      value={note}
+                      onChange={(e) => write(e.target.value)}
+                    />
+                    <div className="noteActions between wrap">
+                      <small role="status" tabIndex={-1} className={feedback[c] === "error" ? "red" : ""}>
+                        {feedback[c] === "error"
+                          ? t("تعذّر الحفظ. حاول مجددًا.", "Save failed. Try again.")
+                          : feedback[c] === "saved"
+                            ? t("حُفظت الملاحظة على الجهاز", "Note saved on device")
+                            : note.trim() ? t("مسودة غير محفوظة", "Unsaved draft") : ""}
+                      </small>
+                      <button disabled={busy || !note.trim()} className={note.trim() ? "primary" : "outline"}>
+                        {busy ? t("جارٍ الحفظ", "Saving") : t("حفظ الملاحظة", "Save note")}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+            <h3>{t("سجل الأحداث", "Event log")}</h3>
             <Events
               events={s.events.filter((e) => deals.some((a) => a.id === e.id))}
             />
           </section>
-        )}
       </div>
     </>
   );
@@ -2081,8 +2206,11 @@ function Team() {
   );
 }
 function Reports() {
-  const [deal, set] = state(0),
-    [when, dateSet] = state("");
+  const [deal, set] = state<number>(history.state?.reportDeal ?? 0),
+    [when, dateSet] = state<string>(history.state?.reportDate ?? "");
+  useEffect(() => {
+    history.replaceState({ ...history.state, reportDeal: deal, reportDate: when }, "");
+  }, [deal, when]);
   const rows = s.deals.filter((d) => !d.archived),
     won = rows.filter((d) => d.stage === 3);
   return (
@@ -2099,6 +2227,7 @@ function Reports() {
           {rows.map((d) => (
             <button
               className="wide"
+              data-report={"deal-" + d.id}
               key={d.id}
               onClick={() => go("/pipeline/" + d.id)}
             >
@@ -2112,7 +2241,7 @@ function Reports() {
         </section>
         <section className="box pad">
           <h2>{t("سجل الأحداث · الرياض", "Event log · Riyadh")}</h2>
-          <div className="actions">
+          <div className="actions reportFilters">
             <select
               aria-label={t("الفرصة", "Deal")}
               value={deal}
@@ -2145,11 +2274,12 @@ function Reports() {
 }
 function App() {
   const [, tick] = state(0),
-    [msg, set] = state(""),
+    [message, setMessage] = state({ text: "", error: false }),
     [failed, fail] = state(false),
     [reset, ask] = state(false);
   refresh = () => tick((n) => n + 1);
-  notify = set;
+  const msg = message.text;
+  notify = (text, error = false) => setMessage({ text, error });
   load = async () => {
     try {
       s = await transact();
@@ -2161,17 +2291,20 @@ function App() {
   };
   useEffect(() => {
     listen(load);
-    window.onpopstate = refresh;
+    window.onpopstate = () => {
+      notify("");
+      refresh();
+    };
     load();
     const timer = setInterval(() => refresh(), 60000);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
     if (msg) {
-      const h = setTimeout(() => set(""), 3000);
+      const h = setTimeout(() => setMessage({ text: "", error: false }), message.error ? 6000 : 3000);
       return () => clearTimeout(h);
     }
-  }, [msg]);
+  }, [message]);
   document.documentElement.dir = en ? "ltr" : "rtl";
   document.documentElement.lang = en ? "en" : "ar";
   const parts = location.pathname.split("/");
@@ -2179,7 +2312,33 @@ function App() {
   id = Number(parts[2]) || 0;
   const d = s?.deals.find((a) => a.id === id);
   const guest = path === "portal";
-  useLayoutEffect(() => syncCloud(!!s && !failed && !guest && actor === 0), [guest, actor, !!s, failed]);
+  useLayoutEffect(() => syncCloud(!!s && !failed && !guest && actor === 0), [location.pathname, location.search, guest, actor, !!s, failed, en]);
+  const route = location.pathname + location.search;
+  const lastRoute = useRef(route);
+  useLayoutEffect(() => {
+    if (lastRoute.current === route) return;
+    lastRoute.current = route;
+    const main = document.querySelector("main");
+    if (!main || !s || failed) return;
+    const targeted = ["reports", "receipt", "pipeline", "billing"].includes(path);
+    if (!targeted || main.querySelector(".aging")) return;
+    let destination: HTMLElement | null = null;
+    if (path === "reports") {
+      destination = Array.from(main.querySelectorAll<HTMLElement>("[data-report]"))
+        .find(el => el.dataset.report === history.state?.reportSource) ?? null;
+    } else if (path === "pipeline" && id) {
+      destination = main.querySelector(".detail h2");
+    } else if (path === "billing") {
+      if (id) destination = main.querySelector(".ledgerPanel h2");
+      if (!destination && location.search.includes("filter="))
+        destination = main.querySelector(".ledgerList .active");
+    }
+    destination ??= main.querySelector("h1");
+    if (!destination) return;
+    if (destination.matches("h1,h2")) destination.tabIndex = -1;
+    destination.focus({ preventScroll: true });
+    destination.scrollIntoView({ block: "nearest" });
+  }, [route]);
   const review = new URLSearchParams(location.search).get("review");
   const reviewing =
     review !== null && (guest || path === "projects") && d?.stage === 3;
@@ -2226,17 +2385,25 @@ function App() {
   return (
     <>
       <Header />
-      <div role="status" className={"statusLine " + (msg ? "saved" : "")}>
-        {msg ? (
-          <>
-            <CheckCircle2 />
-            {msg}
-          </>
-        ) : (
-          <small>{t("بيانات تجريبية محلية", "Local demo data")}</small>
-        )}
+      <div className="workspaceNotice">
+        <div role={message.error ? "alert" : "status"} aria-atomic="true"
+          className={"statusLine " + (message.error ? "saveError" : msg ? "saved" : "")}>
+          {msg ? (
+            <>
+              {message.error ? <CircleAlert aria-hidden="true" /> : <CheckCircle2 aria-hidden="true" />}
+              {msg}
+            </>
+          ) : (
+            <small>{t("بيانات تجريبية محلية", "Local demo data")}</small>
+          )}
+        </div>
+        {!guest && !actor && <div id="workspaceCloud" />}
       </div>
       <main
+        onClickCapture={path === "reports" ? (event) => {
+          const source = (event.target as Element).closest<HTMLElement>("[data-report]");
+          if (source) history.replaceState({ ...history.state, reportSource: source.dataset.report }, "");
+        } : undefined}
         key={
           location.pathname +
           (path === "time" && !new URLSearchParams(location.search).has("task")
@@ -2291,7 +2458,7 @@ function App() {
                 ask(false);
                 go("/today");
               } catch {
-                set(t("تعذرت الاستعادة", "Reset failed"));
+                notify(t("تعذرت الاستعادة", "Reset failed"), true);
               }
             }}
           >
@@ -2501,56 +2668,64 @@ function StageLog({ d }: { d: Deal }) {
   );
 }
 function Stalled({ rows }: { rows: Deal[] }) {
-  const [limit, set] = state(3);
+  const [limit, set] = state<number>(history.state?.limit || 3);
+  useEffect(() => {
+    history.replaceState({ ...history.state, limit }, "");
+  }, [limit]);
   const issues = rows
     .filter((d) => d.stage < 3 && (age(d.since) >= limit || d.date < day()))
     .sort((a, b) => a.since.localeCompare(b.since));
   return (
-    <section className="box pad">
-      <div className="between wrap">
-        <h2 className="line">
-          <CircleAlert />
-          {t("فرص تحتاج متابعة", "Stalled opportunities")} ({issues.length})
-        </h2>
-        <select
-          aria-label={t("مدة التعثر", "Stall threshold")}
-          value={limit}
-          onChange={(e) => set(+e.target.value)}
-        >
-          {[1, 3, 7, 14].map((n) => (
-            <option key={n} value={n}>
-              {n} {t("أيام أو أكثر", "days or more")}
-            </option>
-          ))}
-        </select>
-      </div>
-      <p>
-        {t(
-          "الفرص المفتوحة التي تجاوزت موعدها أو بلغت المدة المحددة في مرحلتها.",
-          "Open deals past their due date or at the stage threshold.",
-        )}
-      </p>
-      {!issues.length && <Empty />}
-      {issues.map((d) => (
-        <button
-          className="wide stalled"
-          key={d.id}
-          onClick={() => go("/pipeline/" + d.id)}
-        >
-          <span>{l(d.name)}</span>
-          <Badge d={d} />
-          <span>
-            {age(d.since)} {t("يوم", "days")}
-          </span>
-          {d.date < day() && (
-            <span className="red">{t("فات الموعد", "Overdue")}</span>
+    <section className="box pad stalledReport">
+      <div className="stallSummary">
+        <div className="between wrap">
+          <h2 className="line">
+            <CircleAlert />
+            {t("فرص تحتاج متابعة", "Stalled opportunities")} ({issues.length})
+          </h2>
+          <select
+            aria-label={t("مدة التعثر", "Stall threshold")}
+            value={limit}
+            onChange={(e) => set(+e.target.value)}
+          >
+            {[1, 3, 7, 14].map((n) => (
+              <option key={n} value={n}>
+                {n} {t("أيام أو أكثر", "days or more")}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p>
+          {t(
+            "الفرص المفتوحة التي تجاوزت موعدها أو بلغت المدة المحددة في مرحلتها.",
+            "Open deals past their due date or at the stage threshold.",
           )}
-          <span className="line link">
-            {t("عرض السجل", "View record")}
-            <ExternalLink />
-          </span>
-        </button>
-      ))}
+        </p>
+      </div>
+      <div className="stallList">
+        {!issues.length && <Empty />}
+        {issues.map((d) => (
+          <button
+            className="wide stalled"
+            data-report={"stalled-" + d.id}
+            key={d.id}
+            onClick={() => go("/pipeline/" + d.id)}
+          >
+            <span>{l(d.name)}</span>
+            <Badge d={d} />
+            <span>
+              {age(d.since)} {t("يوم", "days")}
+            </span>
+            {d.date < day() && (
+              <span className="red">{t("فات الموعد", "Overdue")}</span>
+            )}
+            <span className="line link">
+              {t("عرض السجل", "View record")}
+              <ExternalLink />
+            </span>
+          </button>
+        ))}
+      </div>
     </section>
   );
 }
@@ -3371,7 +3546,7 @@ function Summary({ data: b }: { data: ReturnType<typeof balance> }) {
       <div className="sums">
         {[
           t("قيمة العرض", "Quote"),
-          t("المسجّل", "Recorded"),
+          t("المدفوع", "Paid"),
           t("المتبقي", "Remaining"),
         ].map((n, i) => (
           <div key={n}>
@@ -3487,6 +3662,7 @@ function Billing() {
             ].map((n, i) => (
               <button
                 className={filter === i ? "active" : ""}
+                aria-pressed={filter === i}
                 key={n}
                 onClick={() => go("/billing?filter=" + i)}
               >
@@ -3499,6 +3675,7 @@ function Billing() {
             <button
               key={d.id}
               className={"wide " + (d === current ? "selected" : "")}
+              aria-pressed={d === current}
               onClick={() => go("/billing/" + d.id + "?filter=" + filter)}
             >
               <Mark i={d.client} />
@@ -3609,12 +3786,10 @@ function AccountPanel({ d }: { d: Deal }) {
       {a?.entries.map((x, i) => (
         <div className="entry" key={x.ref}>
           <div className="between wrap">
-            <div>
-              <strong>
-                <bdi>{money(x.amount)}</bdi>
-              </strong>{" "}
-              · <bdi>{x.ref}</bdi>
+            <div className="paymentMeta">
+              <strong><bdi>{money(x.amount)}</bdi></strong>
               <small>{date(day(0, x.time), true)}</small>
+              <bdi dir="ltr">{x.ref}</bdi>
             </div>
             <div className="actions">
               <button
@@ -3625,7 +3800,7 @@ function AccountPanel({ d }: { d: Deal }) {
                       d.id +
                       "?entry=" +
                       (i + 1) +
-                      (location.search.includes("age=")
+                      (location.search.includes("age=") || location.search.includes("filter=")
                         ? "&" + location.search.slice(1)
                         : ""),
                   )
@@ -3691,7 +3866,7 @@ function AccountPanel({ d }: { d: Deal }) {
             </p>
             {mode === "post" ? (
               <>
-                <div className="between">
+                <div className="between wrap paymentCurrent">
                   <span>{t("المتبقي", "Remaining")}</span>
                   <bdi>{money(b.remaining)}</bdi>
                 </div>
@@ -3717,8 +3892,8 @@ function AccountPanel({ d }: { d: Deal }) {
                   />
                 </label>
                 {sum > 0 && !bad && (
-                  <p>
-                    {t("المتبقي بعد التسجيل", "New balance")} ·{" "}
+                  <p className="between wrap paymentResult">
+                    <span>{t("المتبقي بعد التسجيل", "New balance")}</span>
                     <bdi>{money(b.remaining - sum)}</bdi>
                   </p>
                 )}
@@ -3800,7 +3975,7 @@ function ReceiptPage({ d }: { d: Deal }) {
               {l(clients[d.client])} · {l(d.name)}
             </p>
             <p>{date(day(0, x.time), true)}</p>
-            <h2>
+            <h2 className="receiptAmount">
               <bdi>{money(x.amount)}</bdi>
             </h2>
             <p>
@@ -6049,7 +6224,8 @@ function TaskTime({
   async function save(a: Action) {
     wait(true);
     const expected = a.kind === "manual" ? (version ?? token) : token;
-    const ok = await change((data) => track(data, key, actor, expected, a));
+    const ok = await change((data) => track(data, key, actor, expected, a), undefined, true);
+    notify(ok ? t("تم الحفظ", "Saved") : "");
     report(!ok);
     wait(false);
     ask(false);
@@ -8094,7 +8270,7 @@ function ageUrl(
 }
 function receiptAgingContext() {
   const params = new URLSearchParams(location.search);
-  if (!params.has("age")) return "";
+  if (!params.has("age") && !params.has("filter")) return "";
   params.delete("entry");
   return "?" + params;
 }
