@@ -1,0 +1,325 @@
+.weekReview {
+  max-width: 1150px;
+  margin-inline: auto;
+  font-variant-numeric: tabular-nums;
+}
+.wrHeading,
+.wrDecision {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.wrHeading {
+  margin-block: 6px 24px;
+}
+.wrHeading h1,
+.wrPanel h2,
+.wrAudit {
+  margin: 0;
+}
+.wrPick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.wrPick .wrRange {
+  flex: 1;
+  white-space: normal;
+  padding: 6px 8px;
+}
+.wrDay {
+  display: none;
+}
+.wrContent > h2 {
+  margin: 20px 0 10px;
+}
+.wrPick button {
+  min-width: 44px;
+}
+.wrLayout {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 26px;
+}
+.wrRoster h2 {
+  margin: 0 0 12px;
+}
+.wrRoster button {
+  width: 100%;
+  text-align: start;
+  border: 1px solid var(--line);
+  padding: 14px 12px;
+  margin-bottom: 10px;
+  justify-content: start;
+  border-radius: 12px;
+}
+.wrRoster button[aria-pressed="true"] {
+  background: var(--pale);
+  border-color: var(--green);
+  color: var(--green);
+}
+.wrRoster bdi,
+.wrTimer bdi {
+  margin-inline-start: auto;
+}
+[dir="rtl"] :is(.wrRoster, .wrTimer) bdi {
+  margin: 0 auto 0 0;
+}
+.wrMember {
+  display: none;
+}
+.wrContent {
+  min-width: 0;
+}
+.wrPanel {
+  display: grid;
+  gap: 18px;
+  padding: 22px;
+}
+.wrTotals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid var(--line);
+  padding-block: 16px;
+}
+.wrTotals div + div {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 20px;
+}
+.wrTotals bdi {
+  display: block;
+  font-weight: 750;
+  font-size: clamp(20px, 2vw, 27px);
+  line-height: 1.45;
+}
+[dir="rtl"] :is(.wrTotals, .wrTasks) bdi {
+  text-align: right;
+}
+.wrTotals div:nth-child(2) bdi {
+  color: var(--green);
+}
+.wrTotals small {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.wrTotals div:not(:last-child) small:before {
+  content: "";
+  width: 11px;
+  height: 6px;
+  background: #91a8af;
+  border-radius: 2px;
+}
+.wrTotals div:nth-child(2) small:before {
+  background: var(--green);
+}
+.wrBars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 9px;
+}
+.wrBars > div {
+  font-size: 13px;
+  text-align: center;
+  color: var(--muted);
+  font-weight: 550;
+}
+.wrTracks {
+  height: 60px;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  align-items: end;
+  border-bottom: 1px solid var(--line);
+  margin-block: 6px;
+}
+.wrTracks i {
+  width: 16px;
+  max-width: 40%;
+  border-radius: 3px 3px 0 0;
+  background: #91a8af;
+}
+.wrTracks i + i {
+  background: var(--green);
+}
+.wrBars bdi {
+  color: var(--green);
+  font-weight: 700;
+}
+.wrTimer {
+  background: #eff7fc;
+  justify-content: flex-start;
+  color: #154e6b;
+}
+.wrTimer small {
+  font-weight: 450;
+}
+.wrAudit {
+  background: #f2f6f7;
+  padding: 10px 14px;
+  border-radius: 8px;
+}
+.wrAudit strong {
+  display: block;
+}
+.weekReview[data-review-state="changed"] .wrAudit {
+  background: #fef1f0;
+  color: var(--red);
+}
+.wrDecision {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.wrDecision small {
+  flex: 1 1 180px;
+}
+.wrDecision .actions {
+  margin: 0;
+}
+.wrTasks button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(90px, 14%)) 20px;
+  gap: 10px;
+  padding: 15px 20px;
+  border-radius: 0;
+}
+.wrTasks button + button {
+  border-top: 1px solid var(--line);
+}
+.wrTasks button:hover,
+.wrTasks button:focus-visible {
+  background: var(--pale);
+}
+.wrTasks span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wrTasks bdi {
+  display: block;
+  font-weight: 700;
+}
+.wrTasks small {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.wrTasks svg {
+  color: var(--green);
+}
+@media (max-width: 970px) {
+  .wrLayout {
+    display: block;
+  }
+  .wrRoster {
+    display: none;
+  }
+  .wrMember {
+    display: block;
+    width: 100%;
+    margin: 0 0 12px;
+  }
+  .wrPanel {
+    padding: 16px;
+    gap: 14px;
+  }
+  .wrHeading {
+    margin-bottom: 12px;
+  }
+}
+@media (max-width: 620px) {
+  .wrPanel {
+    padding: 14px 12px;
+    gap: 12px;
+  }
+  .wrTotals {
+    padding-block: 12px;
+  }
+  .wrTotals bdi {
+    font-size: clamp(14px, 4vw, 20px);
+  }
+  .wrTotals small {
+    font-size: 11.5px;
+    line-height: 1.45;
+    min-height: 23px;
+    gap: 4px;
+  }
+  .wrTotals div + div {
+    padding-inline-start: 7px;
+  }
+  .wrTotals div:not(:last-child) small:before {
+    width: 6px;
+    flex-shrink: 0;
+  }
+  .wrPick {
+    width: 100%;
+    gap: 4px;
+  }
+  .wrPick .wrRange {
+    font-size: 13px;
+    padding-inline: 0;
+  }
+  .wrBars > div > span:first-child {
+    display: none;
+  }
+  .wrDay {
+    display: block;
+  }
+  .wrPick .wrRange svg {
+    display: none;
+  }
+  .wrPick button {
+    padding-inline: 5px;
+  }
+  .wrBars {
+    gap: 3px;
+  }
+  .wrBars > div {
+    font-size: 11.5px;
+    display: grid;
+    grid-template-rows: 1fr auto auto;
+    align-items: end;
+    line-height: 1.4;
+  }
+  .wrTracks {
+    height: 43px;
+  }
+  .wrDecision {
+    gap: 8px;
+  }
+  .wrDecision .actions,
+  .wrDecision button {
+    flex: auto;
+  }
+  .wrTimer {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .wrTimer small {
+    font-size: 12px;
+  }
+  .wrTasks button {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 13px;
+    position: relative;
+    gap: 7px;
+    font-size: 13px;
+  }
+  .wrTasks button span:first-child {
+    grid-column: 1/-1;
+    padding-inline-end: 25px;
+    font-size: 15px;
+  }
+  .wrTasks svg {
+    position: absolute;
+    top: 16px;
+    inset-inline-end: 12px;
+  }
+  .wrTasks bdi {
+    font-size: 14px;
+  }
+}

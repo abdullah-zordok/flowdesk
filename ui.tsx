@@ -13,6 +13,7 @@ import {
 import { transact, listen } from "./store";
 import {
   CalendarDays,
+  Search,
   Columns3,
   Users,
   FolderKanban,
@@ -846,4 +847,38 @@ export function useWorkspace() {
     go("/today");
   }
   return { message, msg, failed, load, reset, ask, resetSample, guest, d };
+}
+
+export function Filter({
+  query,
+  set,
+  owner,
+  assign,
+}: {
+  query: string;
+  set: (a: string) => void;
+  owner: number;
+  assign: (a: number) => void;
+}) {
+  return (
+    <div className="filters">
+      <label className="line">
+        <Search />
+        <input
+          aria-label={t("بحث", "Search")}
+          placeholder={t("بحث…", "Search…")}
+          value={query}
+          onChange={(e) => set(e.target.value)}
+        />
+      </label>
+      <select
+        aria-label={t("المسؤول", "Owner")}
+        value={owner}
+        onChange={(e) => assign(+e.target.value)}
+      >
+        <option value={-1}>{t("كل المسؤولين", "All owners")}</option>
+        <Options items={people} />
+      </select>
+    </div>
+  );
 }
