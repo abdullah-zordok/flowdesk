@@ -1,4 +1,5 @@
 import { seed, validate, type Data } from "./domain.ts";
+import { protectReviews } from "./reviews.ts";
 const channel = new BroadcastChannel("flowdesk-1");
 let db: IDBDatabase;
 function open() {
@@ -24,7 +25,11 @@ export async function transact(edit?: (s: Data) => void, reset = false) {
     r.onsuccess = () => {
       try {
         data = reset || r.result === undefined ? seed() : validate(r.result);
+        const previous = edit && !reset && r.result ? structuredClone({
+          deals: data.deals.filter(d => d.delivery || d.reviews?.length)
+        }) : undefined;
         edit?.(data);
+        if (previous) protectReviews(previous, data);
         if (reset || edit || r.result === undefined)
           store.put(validate(data), 1);
       } catch (e) {

@@ -446,3 +446,69 @@ export function statement(d: Deal) {
     : undefined;
   return { signed, approved, entries, pending };
 }
+
+export function classifyFeedback(
+  s: Data,
+  id: number,
+  token: string,
+  actor: number,
+  key: string,
+  choice:
+    | "included"
+    | "undo"
+    | { price: number; due: string; description: string }
+    | { cancel: string },
+) {
+  const d = current(s, id, token);
+  const r = d.reviews?.find((x) => x.key === key);
+  ensure(
+    !actor && r && r.decision?.kind === "changes" && r.quote === latest(d)?.v,
+  );
+  const last = d.requests?.at(-1);
+  if (typeof choice === "object" && "cancel" in choice) {
+    ensure(
+      last &&
+        r.classification &&
+        r.classification !== "included" &&
+        last.key === r.classification.request &&
+        !last.decision &&
+        !last.versions.length &&
+        last.draft?.key === choice.cancel,
+    );
+    d.requests!.pop();
+    delete r.classification;
+    log(s, id, ["أُلغيت مسودة التغيير", "Change draft cancelled"]);
+    return;
+  }
+  ensure(d.reviews?.at(-1) === r);
+  if (choice === "undo") {
+    ensure(r.classification === "included");
+    delete r.classification;
+    return;
+  }
+  ensure(!r.classification);
+  if (choice === "included") {
+    r.classification = choice;
+    return;
+  }
+  ensure(
+    Number.isSafeInteger(choice.price) &&
+      choice.price > 0 &&
+      choice.price <= 100000000 &&
+      choice.due >= basis(d).due &&
+      choice.due >= day() &&
+      /^\d{4}-\d\d-\d\d$/.test(choice.due) &&
+      new Date(choice.due).toISOString().slice(0, 10) === choice.due,
+  );
+  requestScope(s, id, token, "team", choice.description);
+  r.classification = { request: d.requests!.at(-1)!.key };
+  storeDraft(s, id, revision(d), actor, undefined, {
+    output: choice.description.trim().slice(0, 200),
+    steps: [{ title: "", hours: 1 }],
+    price: choice.price,
+    due: choice.due,
+    owner: d.owner,
+    dep: d.tasks.length - 1,
+    privateNote: "",
+  });
+}

@@ -15,7 +15,7 @@ export async function localPort() {
   });
 }
 export async function startLocal(production = true) {
-  const config = { host, port: await localPort(), strictPort: true };
+  const config = { host, port: Number(process.env.FLOW_PORT) || await localPort(), strictPort: true };
   const app = production
     ? await preview({ preview: config })
     : await dev({ server: config });
@@ -26,4 +26,3 @@ export async function startLocal(production = true) {
 }
 if (["dev", "preview"].includes(process.argv[2]))
   await startLocal(process.argv[2] === "preview");
-

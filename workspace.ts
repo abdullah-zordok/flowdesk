@@ -67,6 +67,7 @@ const review = obj({
   content: text,
   changes: text,
   privateNote: blank,
+  classification: z.union([z.literal("included"),obj({request:key})]).optional(),
   decision: obj({
     kind: z.enum(["approved", "changes"]),
     at,
@@ -175,7 +176,8 @@ const workspace = obj({
     .optional(),
 });
 
-export function readWorkspace(value: unknown): Data {
+import { protectReviews } from "./reviews.ts";
+export function readWorkspace(value: unknown, previous?: Data): Data {
   const json = JSON.stringify(value);
   if (!json || new TextEncoder().encode(json).length > 524288)
     throw Error("413");
@@ -191,7 +193,9 @@ export function readWorkspace(value: unknown): Data {
       throw Error("422");
     return v;
   });
-  return validate(data);
+  const result = validate(data);
+  if (previous) protectReviews(previous, result);
+  return result;
 }
 
 export function captureDemo(source: Data) {
@@ -202,7 +206,7 @@ export function captureDemo(source: Data) {
     d.messages = [];
     for (const e of d.account?.entries ?? [])
       if (e.voided) e.voided.reason = "Reversed";
-    for (const r of d.reviews ?? []) r.privateNote = "";
+    for (const r of d.reviews ?? []) { r.privateNote = ""; delete r.followUp; }
     for (const r of d.requests ?? []) {
       if (r.draft) r.draft.offer.privateNote = "";
       for (const v of r.versions) v.privateNote = "";

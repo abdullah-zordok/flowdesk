@@ -13,9 +13,11 @@ export type Review = {
   content: string;
   changes: string;
   privateNote: string;
+  followUp?: string;
+  classification?: "included" | { request: string };
   decision?: Decision;
 };
-export type PublicReview = Omit<Review, "privateNote">;
+export type PublicReview = Omit<Review, "privateNote" | "followUp" | "classification">;
 type State =
   | "waiting"
   | "working"
@@ -276,6 +278,7 @@ export function validateReviews(d: Deal) {
         stages[phase],
     );
     assert(
+      (r.followUp === undefined || (typeof r.followUp === "string" && r.followUp.length <= 800)) &&
       typeof r.privateNote === "string" &&
         typeof r.content === "string" &&
         r.content.trim() &&
@@ -294,12 +297,21 @@ export function validateReviews(d: Deal) {
       ),
     );
     assert(d.delivery || (tasks.length && tasks.every((a) => a.status === 2)));
+    const classification = r.classification;
+    if (classification !== undefined) {
+      assert(r.decision?.kind === "changes");
+      if (classification !== "included") {
+        assert(d.requests?.some(x => x.key === classification.request && x.quote === r.quote));
+        assert(d.reviews.filter(x => x.classification && x.classification !== "included" &&
+          x.classification.request === classification.request).length === 1);
+      }
+    }
     seen.add(r.key);
     previous = r;
     if (r.decision) {
       const { kind, comment, at } = r.decision;
       assert(
-        Number.isFinite(at) &&
+        Number.isFinite(at) && (r.at === null || at >= r.at) &&
           typeof comment === "string" &&
           (kind === "approved" || (kind === "changes" && comment.trim())),
       );
@@ -310,4 +322,80 @@ export function validateReviews(d: Deal) {
     }
   }
   assert(d.done === (phase === stages.length));
+}
+
+// Compare the public history, independent of local annotations and JSON key order.
+export function protectReviews(before: Pick<Data, "deals">, after: Data) {
+  for (const old of before.deals) {
+    if (!old.delivery && !old.reviews?.length) continue;
+    const next = after.deals.find((d) => d.id === old.id);
+    assert(
+      next &&
+        next.stage === 3 &&
+        next.client === old.client &&
+        JSON.stringify(next.name) === JSON.stringify(old.name),
+    );
+    // A pre-versioning approval has no decision row to protect. Never synthesize
+    // one or reopen it. A pending legacy submission can still be reviewed.
+    assert(next.delivery === old.delivery && next.response === old.response);
+    if (old.delivery && !old.reviews?.length) {
+      if (old.done) assert(next.done && !next.reviews?.length);
+      else if (next.done) assert(next.reviews?.at(-1)?.decision?.kind === "approved");
+    }
+    const entries = legacy(next);
+    legacy(old).forEach((r, i) => {
+      const n = entries[i];
+      assert(
+        n &&
+          n.key === r.key &&
+          n.quote === r.quote &&
+          n.phase === r.phase &&
+          n.version === r.version &&
+          n.at === r.at &&
+          n.content === r.content &&
+          n.changes === r.changes,
+      );
+      if (r.decision)
+        assert(
+          n.decision?.kind === r.decision.kind &&
+            n.decision.at === r.decision.at &&
+            n.decision.comment === r.decision.comment,
+        );
+    });
+  }
+}
+export function annotate(d: Deal, key: string, previous: string, text: string) {
+  const row = d.reviews?.find((x) => x.key === key);
+  assert(
+    row && row.at !== null &&
+      row.quote === d.quotes.at(-1)?.v &&
+      (row.followUp ?? "") === previous &&
+      text.length <= 800,
+  );
+  row.followUp = text.trim();
+}
+
+// No live balance, task details, notes or request history belong on an approval record.
+export function handoff(d: Deal, key: string, quote: number) {
+  if (
+    d.stage !== 3 ||
+    d.quotes.at(-1)?.state !== "accepted" ||
+    d.quotes.at(-1)?.v !== quote
+  )
+    return null;
+  const r = d.reviews?.find((x) => x.key === key && x.quote === quote);
+  if (r?.decision?.kind !== "approved") return null;
+  return {
+    project: d.name,
+    client: d.client,
+    id: d.id,
+    quote,
+    phase: r.phase,
+    version: r.version,
+    submitted: r.at,
+    approved: r.decision.at,
+    content: r.content,
+    changes: r.changes,
+    comment: r.decision.comment,
+  };
 }

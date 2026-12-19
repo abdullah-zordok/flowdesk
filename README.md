@@ -44,3 +44,11 @@ The local UI works offline after loading. A manual save sends a validated snapsh
 
 The endpoint at `/api/workspace` requires the header `X-Workspace: 1`. GET reads the snapshot. PUT and DELETE require same-origin JSON and a matching version. Writes replace the snapshot and its domain rows in one transaction under row-level security. Limits include 512 KiB input, 2,500 projected rows and 40 writes per IP per minute. Only use sample data.
 
+
+## Agency deliveries
+
+Open **Projects → Deliveries** (`/deliveries`). The owner filter uses the project owner. The next actor follows phase state. Links preserve the queue and select the published version. Follow-ups are device-only and stripped from guest backups. A restore cannot erase an existing submission or overwrite an earlier customer decision. Explicit sample reset clears local data.
+
+Managers can classify client feedback at `/changes/:id?key=…`. Creating an amendment opens a client-visible request. Pricing and planning remain in the draft until shared. The manager may cancel that draft before publishing. The portal prints the approved submission via `/handoff/:id?key=…&quote=…`. These links identify demo records, not authentication credentials.
+
+After building, run `node qa/fourth.mjs` and `node qa/deliveries.mjs` in sequence. Set FLOW_PORT for a local port and FLOW_EVIDENCE for screenshots. Use only an isolated demo browser and disposable PostgreSQL for API testing.

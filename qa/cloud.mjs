@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
+import {publishVersion,reviewVersion} from '../reviews.ts'
 import {fixture} from './fixture.mjs'
 import {tables,schema} from '../server/config.ts'
 import postgres from 'postgres'
@@ -49,7 +50,16 @@ try{
  const race=await Promise.all([call('PUT',cookie,{version,state}),call('PUT',cookie,{version,state})])
  assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
  const next=race.find(r=>r.status===200).data.version
- assert.equal((await call('DELETE',cookie,{version:next})).status,200)
+ const key=publishVersion(state,6,0,null,{content:'Final delivery',changes:'',privateNote:''})
+ const pending=await call('PUT',cookie,{version:next,state})
+ assert.equal(pending.status,200)
+ reviewVersion(state,6,0,key,'approved','Approved once')
+ const approved=await call('PUT',cookie,{version:pending.data.version,state})
+ assert.equal(approved.status,200)
+ state.deals[5].reviews[0].decision.comment='Edited'
+ assert.equal((await call('PUT',cookie,{version:approved.data.version,state})).status,422)
+ assert.equal((await call('GET',cookie)).data.state.deals[5].reviews[0].decision.comment,'Approved once')
+ assert.equal((await call('DELETE',cookie,{version:approved.data.version})).status,200)
  assert.equal((await call('GET',cookie)).data.version,null)
  await db.begin(async sql=>{
   const id=createHash('sha256').update(schema+':'+other.split('=')[1]).digest('hex')
@@ -63,4 +73,3 @@ try{
  process.env.DATABASE_URL=url
  console.log(schema,'PASS API, RLS, projection, stale writes, cross-visitor, deletion, outage')
 }finally{server.close();await db.end()}
-

@@ -66,11 +66,9 @@ export function project(
   input: unknown,
   previous: unknown | null,
 ): { state: unknown; tables: Record<string, unknown[]> } {
-  const state = readWorkspace(input);
-  const prior =
-    previous === null
-      ? []
-      : readWorkspace(previous).deals.filter((d) => d.stage === 3);
+  const saved = previous === null ? undefined : readWorkspace(previous);
+  const state = readWorkspace(input, saved);
+  const prior = saved?.deals.filter((d) => d.stage === 3) ?? [];
   const tables: Record<string, unknown[]> = Object.fromEntries(
     names.map((k) => [k, []]),
   );

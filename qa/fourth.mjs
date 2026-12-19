@@ -17,6 +17,7 @@ try {
   console.log("Chromium", browser.version());
   const ctx = await browser.newContext({
     baseURL,
+    reducedMotion: "reduce",hasTouch:true,
     viewport: { width: 1440, height: 900 },
   });
   ctx.setDefaultTimeout(9000);
@@ -60,7 +61,7 @@ try {
       name,
     );
     await page.screenshot({
-      path: resolve("qa", "round4", name + ".png"),
+      path: resolve(process.env.FLOW_EVIDENCE || "qa/round4", name + ".png"),
       fullPage: true,
       animations: "disabled",
     });
@@ -110,9 +111,13 @@ try {
     .fill("أضيفوا البحث قبل قائمة الخدمات، واختصروا نموذج الطلب إلى خطوتين.");
   await press(client, "تأكيد طلب التعديل");
   await see(team, ".responseBlock", "أضيفوا البحث");
-  await peer.locator("dialog [role=alert]").waitFor();
+  await peer.locator("main dialog [role=alert]").waitFor();
   assert.equal(await btn(peer, "تأكيد الاعتماد").count(), 0);
   assert.equal(await btn(team, "المرحلة التالية").count(), 0);
+  await press(team,"تصنيف التعديل");
+  await press(team,"ضمن الاتفاق · دون تغيير السعر والموعد");
+  await btn(team,"تراجع عن التصنيف").waitFor();
+  await press(team,"مراجعة المرحلة");
   const revised =
     "يبدأ الزائر بالبحث عن الخدمة من الصفحة الرئيسية أو تصفح قائمة الخدمات، ثم يختار الخدمة ويُكمل الطلب في خطوتين.";
   await team.getByLabel("محتوى التسليم للعميل").fill(revised);
@@ -161,7 +166,7 @@ try {
     await p.getByLabel("تعليق اختياري").fill("اعتمدنا مسار البحث الجديد.");
   }
   const forms = await Promise.all(
-    [client, peer].map((p) => p.locator("dialog form").elementHandle()),
+    [client, peer].map((p) => p.locator("main dialog form").elementHandle()),
   );
   await Promise.all(
     forms.map((f) =>
@@ -178,6 +183,15 @@ try {
   assert.equal(await btn(client, "اعتماد النسخة").count(), 0);
   await capture(client, "arabic", 1440);
   await peer.close();
+  await client.locator(".handoffLink").tap();
+  await client.locator(".handoff").waitFor();
+  const record=await client.locator(".handoff").innerText();
+  assert.match(record,/V2/);
+  await client.emulateMedia({media:"print"});
+  assert.equal(await client.locator("button:visible, header:visible, .workspaceNotice:visible").count(),0);
+  assert.doesNotMatch(await client.locator("body").ariaSnapshot(),/TEAM_INTERNAL_ONLY/);
+  await client.emulateMedia({media:"screen"});
+  await press(client,"مراجعة المرحلة");
   for (const [i, text] of [
     "تصميم الصفحات الرئيسية والخدمات وطلب العرض للجوال والكمبيوتر.",
     "ملفات التصميم ودليل التشغيل جاهزان للتسليم التجريبي.",

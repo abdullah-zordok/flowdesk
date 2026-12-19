@@ -1,4 +1,6 @@
 import {
+  handoff,
+  annotate,
   overview,
   publishVersion,
   reviewVersion,
@@ -145,6 +147,7 @@ import {
 import { Play, Pause, Timer, Square } from "lucide-react";
 import {
   requestScope,
+  classifyFeedback,
   storeDraft,
   statement,
   propose,
@@ -352,7 +355,7 @@ function Events({ events }: { events: Data["events"] }) {
 }
 function Header() {
   const [menu, set] = state(""),
-    guest = path === "portal";
+    guest = path === "portal" || path === "handoff";
   return (
     <header className={guest ? "guest" : ""}>
       <div className="bar">
@@ -834,6 +837,7 @@ function Desk() {
           </small>
           <h1>{title}</h1>
         </div>
+        {projects && <button className="primary" onClick={() => go("/deliveries")}><Layers />{t("التسليمات","Deliveries")}</button>}
         {!projects && !actor && (
           <button className="primary" onClick={() => show("new")}>
             <Plus />
@@ -2311,7 +2315,7 @@ function App() {
   path = parts[1] || "today";
   id = Number(parts[2]) || 0;
   const d = s?.deals.find((a) => a.id === id);
-  const guest = path === "portal";
+  const guest = path === "portal" || path === "handoff";
   useLayoutEffect(() => syncCloud(!!s && !failed && !guest && actor === 0), [location.pathname, location.search, guest, actor, !!s, failed, en]);
   const route = location.pathname + location.search;
   const lastRoute = useRef(route);
@@ -2341,14 +2345,19 @@ function App() {
   }, [route]);
   const review = new URLSearchParams(location.search).get("review");
   const reviewing =
-    review !== null && (guest || path === "projects") && d?.stage === 3;
+    review !== null && (path === "portal" || path === "projects") && d?.stage === 3;
   const page =
+    path === "handoff" ? (d ? <HandoffPage d={d}/> : <Empty/>) :
     new URLSearchParams(location.search).has("scope") &&
     d?.stage === 3 &&
     (guest || path === "projects") ? (
       <ScopePage d={d} guest={guest} />
     ) : reviewing ? (
       <ReviewPage d={d} guest={guest} index={Number(review) - 1} />
+    ) : path === "changes" && !actor && d?.stage===3 ? (
+      <ChangeReview d={d}/>
+    ) : path === "deliveries" ? (
+      <Deliveries />
     ) : path === "receipt" && d?.account && !actor ? (
       <ReceiptPage d={d} />
     ) : path === "catalog" ? (
@@ -2406,7 +2415,9 @@ function App() {
         } : undefined}
         key={
           location.pathname +
-          (path === "time" && !new URLSearchParams(location.search).has("task")
+          (reviewing
+            ? String(review)
+            : path === "time" && !new URLSearchParams(location.search).has("task")
             ? ""
             : path === "workload"
               ? location.search.replace(/([?&]date=)[^&]+/, "$1")
@@ -4130,21 +4141,31 @@ function ReviewPage({
   const model = portal(d)!;
   const rows = model.phases,
     a = rows[index] ?? activePhase(rows);
-  const [pin, choose] = state(""),
-    [decision, act] = state<{
+  const params = new URLSearchParams(location.search);
+  const back = !guest && params.get("from")?.startsWith("/deliveries?") ? params.get("from") : null;
+  const pin = params.get("version") ?? "";
+  const [decision, act] = state<{
       key: string;
       version: number;
       kind: "approved" | "changes";
     } | null>(null);
+  function choose(key: string) {
+    if (key) params.set("version",key);
+    else params.delete("version");
+    history.replaceState(history.state,"",location.pathname+"?"+params);
+    refresh();
+  }
   const last = a.versions.at(-1),
     selected = a.versions.find((x) => x.key === pin) ?? last;
   const previous = selected ? a.versions[selected.version - 2] : undefined;
+  if (params.has("version") && !a.versions.some(v=>v.key===params.get("version")))
+    return <><Back url={back || reviewPath(guest)} text={t("رجوع","Back")}/><Empty/></>;
   const note = guest
     ? undefined
     : d.reviews?.find((r) => r.key === selected?.key)?.privateNote;
   const next = rows[a.number + 1],
     count = rows.filter((x) => x.status === "approved").length;
-  const handle = (n: number) => go(reviewPath(guest, n));
+  const handle = (n: number) => go(reviewPath(guest, n) + (back ? "&from="+encodeURIComponent(back) : ""));
   const latestVisible = selected === last;
   const canPublish =
     !guest &&
@@ -4155,9 +4176,9 @@ function ReviewPage({
     <>
       <div className="between wrap reviewNav">
         <Back
-          url={reviewPath(guest)}
+          url={back || reviewPath(guest)}
           text={
-            guest
+            back ? t("التسليمات","Deliveries") : guest
               ? t("ملخص المشروع", "Project overview")
               : t("مهام المشروع", "Project tasks")
           }
@@ -4233,6 +4254,7 @@ function ReviewPage({
           ))}
         </select>
         <div className="reviewMain">
+          {!guest && selected && <DeliveryTools key={selected.key} d={d} version={selected} />}
           <section className="box reviewCard">
             <div className="phaseTitle">
               <div className="between wrap">
@@ -4261,6 +4283,10 @@ function ReviewPage({
               </div>
             </div>
             <div className="reviewBody">
+              {selected?.decision?.kind==="approved" && <button className="outline handoffLink"
+                onClick={()=>go("/handoff/"+d.id+"?"+new URLSearchParams({key:selected.key,quote:String(selected.quote)}))}>
+                <FileCheck2/>{t("محضر الاستلام","Handoff record")} · V{selected.version}
+              </button>}
               {selected && (
                 <>
                   <div className="between wrap">
@@ -6631,6 +6657,8 @@ function ScopePage({ d: live, guest }: { d: Deal; guest: boolean }) {
   }
   return (
     <section className="scopePage">
+      {manager && d.reviews?.map(x=>x.classification && x.classification!=="included" && x.classification.request===r?.key ?
+        <button className="link" key={x.key} onClick={()=>go(feedbackUrl(d,x.key))}>{t("تصنيف التعديل","Classify change")} · V{x.version}</button> : null)}
       <div className="between wrap">
         <Back
           url={root}
@@ -8588,5 +8616,545 @@ function AgeReview({
         )}
       </small>
     </section>
+  );
+}
+
+type DeliveryVersion = ReviewPhase["versions"][number];
+function DeliveryTools({ d, version }: { d: Deal; version: DeliveryVersion }) {
+  const note = d.reviews?.find((r) => r.key === version.key)?.followUp ?? "";
+  const [draft, write] = state<{ base: string; text: string } | null>(null);
+  const [failed, fail] = state(false);
+  if (version.at === null) return null;
+  const title = t("متابعة داخلية", "Internal follow-up");
+  return (
+    <div className="actions deliveryTools">
+      <button
+        className="outline"
+        onClick={() => {
+          fail(false);
+          write({ base: note, text: note });
+        }}
+      >
+        <MessageSquareText />
+        {title} · V{version.version}
+        {note && " •"}
+      </button>
+      {!actor && !d.delivery && version.decision?.kind === "changes" && (
+        <button
+          className="outline"
+          onClick={() => go(feedbackUrl(d, version.key))}
+        >
+          {t("تصنيف التعديل", "Classify change")}
+        </button>
+      )}
+      {draft && (
+        <Dialog
+          title={title + " · V" + version.version}
+          close={() => write(null)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (
+                await change(
+                  (data) =>
+                    annotate(
+                      find(data, d.id),
+                      version.key,
+                      draft.base,
+                      draft.text,
+                    ),
+                  undefined,
+                  true,
+                )
+              )
+                write(null);
+              else fail(true);
+            }}
+          >
+            <label>
+              {t(
+                "على هذا الجهاز فقط، لا تظهر للعميل",
+                "On this device only, hidden from client",
+              )}
+              <textarea
+                autoFocus
+                maxLength={800}
+                value={draft.text}
+                onChange={(e) => write({ ...draft, text: e.target.value })}
+              />
+            </label>
+            {failed && (
+              <p role="alert">
+                {t(
+                  "تعذر الحفظ. أغلق النافذة وراجع آخر متابعة.",
+                  "Save failed. Reopen to review the latest note.",
+                )}
+              </p>
+            )}
+            <button
+              className="primary"
+              disabled={draft.text.trim() === draft.base}
+            >
+              {t("حفظ", "Save")}
+            </button>
+          </form>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+function Deliveries() {
+  const params = new URLSearchParams(location.search);
+  const order = [
+    "changes",
+    "ready",
+    "pending",
+    "working",
+    "waiting",
+    "approved",
+  ] as const;
+  const next = [
+    t("المدير", "Manager"),
+    t("العميل", "Client"),
+    t("الفريق", "Team"),
+    t("المرحلة السابقة", "Previous phase"),
+    t("انتهت", "Complete"),
+  ];
+  const choices: Record<string, [string, string[]]> = {
+    client: [t("العميل", "Client"), clients.map((c) => l(c))],
+    owner: [t("مسؤول المشروع", "Project owner"), people.map((p) => l(p))],
+    due: [
+      t("الموعد", "Due"),
+      [
+        t("متأخر", "Past due"),
+        t("اليوم", "Today"),
+        t("لاحقًا", "Later"),
+        t("بلا موعد", "Unscheduled"),
+      ],
+    ],
+    status: [t("الحالة", "Status"), order.map(phaseText)],
+    next: [t("الخطوة لدى", "Next up"), next],
+  };
+  const rows = s.deals
+    .flatMap((d) =>
+      overview(d).map((a) => {
+        const status = order.indexOf(a.status);
+        const info = {
+          client: d.client,
+          owner: d.owner,
+          due: !a.due ? 3 : a.due < day() ? 0 : a.due === day() ? 1 : 2,
+          status,
+          next: [0, 0, 1, 2, 3, 4][status],
+        };
+        return { d, a, info, anchor: d.id + "-" + a.number };
+      }),
+    )
+    .filter(({ info }) =>
+      Object.entries(info).every(
+        ([k, v]) => !params.has(k) || params.get(k) === String(v),
+      ),
+    )
+    .sort(
+      (a, b) =>
+        a.info.status - b.info.status ||
+        (a.a.due ?? "").localeCompare(b.a.due ?? ""),
+    );
+  useLayoutEffect(() => {
+    const target = document.getElementById("delivery-" + params.get("row"));
+    if (target) target.focus();
+    else if (history.state?.filter)
+      document.getElementById("filter-" + history.state.filter)?.focus();
+  }, []);
+  return (
+    <>
+      <Back url="/projects" text={t("المشاريع", "Projects")} />
+      <div className="heading">
+        <div>
+          <h1>
+            {t("التسليمات", "Deliveries")} · {rows.length}
+          </h1>
+          <small>
+            {t(
+              "عرض الفريق حسب الإجراء التالي. يرى العميل نسخ مشروعه المنشورة فقط.",
+              "Team view by next action. Clients see only their published versions.",
+            )}
+          </small>
+        </div>
+      </div>
+      <div className="deliveryFilters">
+        {Object.entries(choices).map(([k, [label, opts]]) => (
+          <label key={k}>
+            {label}
+            <select
+              id={"filter-" + k}
+              value={params.get(k) ?? ""}
+              onChange={(e) => {
+                params.delete("row");
+                if (e.target.value) params.set(k, e.target.value);
+                else params.delete(k);
+                history.pushState({ filter: k }, "", "/deliveries?" + params);
+                refresh();
+              }}
+            >
+              <option value="">{t("الكل", "All")}</option>
+              {opts.map((o, i) => (
+                <option key={i} value={i}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <button className="outline" onClick={() => go("/deliveries")}>
+          {t("مسح الفلاتر", "Clear filters")}
+        </button>
+      </div>
+      {!rows.length ? (
+        <Empty />
+      ) : (
+        <table className="deliveryGrid box">
+          <thead>
+            <tr>
+              {[
+                t("المشروع والمرحلة", "Project and phase"),
+                ...Object.values(choices).map((c) => c[0]),
+                t("المراجعة", "Review"),
+              ].map((x) => (
+                <th key={x}>{x}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ d, a, info, anchor }) => {
+              const v = a.versions.at(-1);
+              return (
+                <tr key={anchor}>
+                  <td>
+                    <strong>{l(d.name)}</strong>
+                    <small>
+                      {a.number + 1} · {l(a.title)}
+                    </small>
+                  </td>
+                  <td>{l(clients[d.client])}</td>
+                  <td>{l(people[d.owner])}</td>
+                  <td>{a.due ? date(a.due) : "—"}</td>
+                  <td>
+                    <PhaseBadge status={a.status} />
+                  </td>
+                  <td>
+                    <small>{choices.next[0]}</small>
+                    <strong>{next[info.next]}</strong>
+                  </td>
+                  <td>
+                    <button
+                      id={"delivery-" + anchor}
+                      className="outline"
+                      onClick={() => {
+                        params.set("row", anchor);
+                        const from = "/deliveries?" + params;
+                        history.replaceState({}, "", from);
+                        const link = new URLSearchParams({
+                          review: String(a.number + 1),
+                          from,
+                        });
+                        if (v) link.set("version", v.key);
+                        go("/projects/" + d.id + "?" + link);
+                      }}
+                    >
+                      {t("فتح", "Open")}
+                      {v ? " · V" + v.version : ""}
+                    </button>
+                    {v && <DeliveryTools key={v.key} d={d} version={v} />}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+function feedbackUrl(d: Deal, key: string) {
+  const p = new URLSearchParams({ key });
+  const prev = new URLSearchParams(location.search);
+  if (path === "deliveries") p.set("from", "/deliveries?" + prev);
+  else if (prev.get("from")?.startsWith("/deliveries?"))
+    p.set("from", prev.get("from")!);
+  return "/changes/" + d.id + "?" + p;
+}
+function ChangeReview({ d }: { d: Deal }) {
+  const params = new URLSearchParams(location.search);
+  const r = d.reviews?.find((x) => x.key === params.get("key"));
+  const before = basis(d);
+  const min = before.due > day() ? before.due : day();
+  const [amount, enter] = state(""),
+    [due, move] = state(min),
+    [description, set] = state(r?.decision?.comment.slice(0, 500) ?? "");
+  const [processing, wait] = state(false);
+  if (!r || r.decision?.kind !== "changes")
+    return (
+      <>
+        <Back url="/deliveries" />
+        <Empty />
+      </>
+    );
+  const token = revision(d),
+    key = r.key,
+    type = r.classification;
+  const request =
+    type && type !== "included"
+      ? d.requests?.find((x) => x.key === type.request)
+      : null;
+  const open = d.requests?.at(-1);
+  const current = d.reviews?.at(-1) === r && !d.archived && !d.delivery;
+  const price = parseMoney(amount);
+  const validPrice = price > 0 && price <= 100000000;
+  const back = new URLSearchParams({
+    review: String(r.phase + 1),
+    version: r.key,
+  });
+  const from = params.get("from");
+  if (from?.startsWith("/deliveries?")) back.set("from", from);
+  const run = async (choice: Parameters<typeof classifyFeedback>[5]) => {
+    wait(true);
+    await change((x) => classifyFeedback(x, d.id, token, actor, key, choice));
+    wait(false);
+  };
+  return (
+    <section className="feedbackPage">
+      <Back
+        url={"/projects/" + d.id + "?" + back}
+        text={t("مراجعة المرحلة", "Phase review")}
+      />
+      <article className="box pad">
+        <small>
+          {l(d.name)} · Q-{d.id} / V{r.quote} · {t("المرحلة", "Phase")}{" "}
+          {r.phase + 1} · V{r.version}
+        </small>
+        <h1>{t("تصنيف التعديل", "Classify change")}</h1>
+        <p className="feedbackQuote">{r.decision.comment}</p>
+        {request ? (
+          <>
+            <h2>
+              {t("ملحق النطاق", "Scope amendment")} · {request.number}
+            </h2>
+            <div className="actions">
+              <button
+                className="primary"
+                onClick={() =>
+                  go("/projects/" + d.id + "?scope=" + request.key)
+                }
+              >
+                {t("مراجعة الملحق", "Review amendment")}
+              </button>
+              {request.draft && !request.versions.length && (
+                <button
+                  className="outline"
+                  disabled={processing}
+                  onClick={() => run({ cancel: request.draft!.key })}
+                >
+                  {t("إلغاء مسودة الملحق", "Cancel amendment draft")}
+                </button>
+              )}
+            </div>
+          </>
+        ) : type === "included" ? (
+          <>
+            <h2>{t("ضمن الاتفاق", "Included")}</h2>
+            <p>{t("لم يغيّر هذا التصنيف سعر العقد أو موعد التسليم.", "This classification did not change the price or deadline.")}</p>
+            <aside className="feedbackQuote">
+              <small>{t("العقد الحالي بعد الملاحق المعتمدة", "Current contract including approved amendments")}</small>
+              {money(before.cost)} · {date(before.due, true)}
+            </aside>
+            {current && (
+              <button
+                className="outline"
+                disabled={processing}
+                onClick={() => run("undo")}
+              >
+                {t("تراجع عن التصنيف", "Undo classification")}
+              </button>
+            )}
+          </>
+        ) : !current ? (
+          <p>{t("نسخة سابقة للقراءة فقط", "Previous version, read only")}</p>
+        ) : (
+          <>
+            <button
+              disabled={processing}
+              className="primary"
+              onClick={() => run("included")}
+            >
+              {t(
+                "ضمن الاتفاق · دون تغيير السعر والموعد",
+                "Included · keep price and date",
+              )}
+            </button>
+            <hr />
+            <h2>{t("اقتراح ملحق", "Propose amendment")}</h2>
+            {open && !open.decision ? (
+              <button
+                className="link"
+                onClick={() => go("/projects/" + d.id + "?scope=latest")}
+              >
+                {t(
+                  "راجع طلب النطاق المفتوح أولًا",
+                  "Review the open request first",
+                )}
+              </button>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  run({ description, due, price });
+                }}
+              >
+                <label>
+                  {t("وصف الطلب المرئي للعميل", "Client-visible description")}
+                  <textarea
+                    maxLength={500}
+                    value={description}
+                    onChange={(e) => set(e.target.value)}
+                  />
+                </label>
+                <label>
+                  {t(
+                    "الزيادة بالريال (حتى مليون)",
+                    "Additional SAR (up to 1 million)",
+                  )}
+                  <input
+                    inputMode="decimal"
+                    dir="ltr"
+                    value={amount}
+                    onChange={(e) => enter(e.target.value)}
+                  />
+                </label>
+                <label>
+                  {t("موعد التسليم المقترح", "Proposed delivery")}
+                  <input
+                    type="date"
+                    min={min}
+                    value={due}
+                    onChange={(e) => move(e.target.value)}
+                  />
+                </label>
+                <div className="feedbackQuote" role="status">
+                  <small>{t("الحالي", "Current")}</small>
+                  {money(before.cost)} · {date(before.due, true)}
+                  <small>{t("بعد الموافقة", "If approved")}</small>
+                  <strong>
+                    {validPrice && due >= min
+                      ? money(before.cost + price) + " · " + date(due, true)
+                      : t(
+                          "أدخل سعرًا وموعدًا صالحين",
+                          "Enter a valid price and date",
+                        )}
+                  </strong>
+                </div>
+                <small>
+                  {t(
+                    "يظهر وصف الطلب في البوابة. تبقى تفاصيل المسودة خاصة حتى نشر الاقتراح.",
+                    "Only the request description appears in the portal until the proposal is shared.",
+                  )}
+                </small>
+                <button
+                  className="outline"
+                  disabled={
+                    processing ||
+                    !validPrice ||
+                    due < min ||
+                    !description.trim()
+                  }
+                >
+                  {t("إنشاء الطلب ومسودة الملحق", "Create request and draft")}
+                </button>
+              </form>
+            )}
+          </>
+        )}
+      </article>
+    </section>
+  );
+}
+
+function HandoffPage({ d }: { d: Deal }) {
+  const p = new URLSearchParams(location.search);
+  const key = p.get("key") ?? "";
+  const doc = handoff(d, key, Number(p.get("quote")));
+  const root = "/portal/" + d.id;
+  if (!doc)
+    return (
+      <>
+        <Back url={root} text={t("بوابة العميل", "Client portal")} />
+        <Empty />
+      </>
+    );
+  return (
+    <div className="narrow">
+      <Back
+        url={
+          root +
+          "?" +
+          new URLSearchParams({ review: String(doc.phase + 1), version: key })
+        }
+        text={t("مراجعة المرحلة", "Phase review")}
+      />
+      <article className="sheet box pad handoff">
+        <div className="between wrap">
+          <bdi>
+            <img className="paperMark" src="/brand/mark.svg" alt="" /> FlowDesk
+            · Q-{doc.id} / V{doc.quote}
+          </bdi>
+          <span className="badge b3">
+            <ShieldCheck />
+            {t("معتمدة", "Approved")}
+          </span>
+        </div>
+        <h1>{t("محضر استلام تجريبي", "Demo handoff record")}</h1>
+        <p>
+          {l(clients[doc.client])} · {l(doc.project)}
+        </p>
+        <div className="feedbackQuote">
+          <strong>
+            {t("المرحلة", "Phase")} {doc.phase + 1} ·{" "}
+            {t("نسخة التسليم", "Submission")} V{doc.version}
+          </strong>
+          {doc.submitted !== null && (
+            <small>
+              {t("تاريخ العرض", "Submitted")} · {stamp(doc.submitted)}
+            </small>
+          )}
+          <small>
+            {t("تاريخ الاعتماد", "Approved on")} · {stamp(doc.approved)}
+          </small>
+        </div>
+        <h2>{t("التسليم المعتمد", "Approved delivery")}</h2>
+        <p>{doc.content}</p>
+        {doc.changes && (
+          <>
+            <h2>{t("ما تغيّر", "Changes")}</h2>
+            <p>{doc.changes}</p>
+          </>
+        )}
+        {doc.comment && (
+          <>
+            <h2>{t("تعليق العميل", "Client comment")}</h2>
+            <p>{doc.comment}</p>
+          </>
+        )}
+        <small>
+          {t(
+            "للتجربة فقط. لا يثبت دفعًا أو استلامًا فعليًا.",
+            "Simulation only. No actual payment or transfer.",
+          )}
+        </small>
+      </article>
+      <div className="sticky actions">
+        <Print />
+      </div>
+    </div>
   );
 }

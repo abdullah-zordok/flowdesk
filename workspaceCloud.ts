@@ -5,7 +5,7 @@ import type { Data } from "./domain.ts";
 let host: HTMLElement | null = null;
 let enabled = false;
 function permitted() {
-  return enabled && location.pathname.split("/")[1] !== "portal";
+  return enabled && !["portal","handoff"].includes(location.pathname.split("/")[1]);
 }
 function guard() {
   if (!permitted()) throw Error("403");
@@ -16,10 +16,17 @@ async function replace(data?: Data) {
     guard();
     // Start from a clean object so omitted optional fields never survive a restore.
     if (data) {
+      for (const d of data.deals) {
+        const old = target.deals.find(x => x.id === d.id);
+        for (const r of d.reviews ?? []) {
+          const local = old?.reviews?.find(x => x.key === r.key && x.quote === r.quote);
+          if (local?.followUp) r.followUp = local.followUp;
+        }
+      }
       for (const k of Object.keys(target)) Reflect.deleteProperty(target, k);
       Object.assign(target, data);
     }
-  }, true);
+  }, !data);
 }
 function positionToolbar(host: HTMLElement, destination: HTMLElement) {
   if (host.parentElement !== destination) destination.append(host);

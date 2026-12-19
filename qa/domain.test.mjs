@@ -1480,3 +1480,67 @@ for (const [date, used] of [
     },
   );
 }
+
+import { annotate, protectReviews } from "../reviews.ts";
+test("delivery follow-up is local and stale edits and decisions fail", () => {
+  const s = seed(),
+    d = s.deals[5];
+  const k = publishVersion(s, d.id, 0, null, {
+    content: "draft",
+    changes: "",
+    privateNote: "INTERNAL",
+  });
+  const pending = structuredClone(s);
+  annotate(d, k, "", "PRIVATE");
+  assert.throws(() => annotate(d, k, "", "OUTDATED"));
+  assert(!JSON.stringify(portal(d)).includes("PRIVATE"));
+  reviewVersion(s, d.id, 0, k, "approved", "ok");
+  protectReviews(pending, s);
+  assert.throws(() => protectReviews(s, pending));
+  const rewritten = structuredClone(s);
+  rewritten.deals[5].reviews[0].decision.comment = "edit";
+  assert.throws(() => protectReviews(s, rewritten));
+});
+
+import { classifyFeedback } from "../scope.ts";
+test("included / cancelled change preserves partial & settled accounts, tasks and locks", () => {
+  for (const index of [4, 5]) {
+    const s = seed(),
+      d = s.deals[index];
+    d.tasks.forEach((t) => (t.status = 2));
+    const history = structuredClone([d.account, d.tasks]);
+    const k = publishVersion(s, d.id, 0, null, {
+      content: "v1",
+      changes: "",
+      privateNote: "",
+    });
+    reviewVersion(s, d.id, 0, k, "changes", "new feedback");
+    const run = (x) => classifyFeedback(s, d.id, revision(d), 0, k, x);
+    run("included");
+    run("undo");
+    run({ price: 1200, due: day(90), description: "sample" });
+    validate(s);
+    assert.throws(() => run({ cancel: "stale" }));
+    run({ cancel: d.requests[0].draft.key });
+    validate(s);
+    assert.deepEqual([d.account, d.tasks], history);
+    assert.equal(balance(d).remaining, index === 4 ? 36000 : 0);
+  }
+});
+
+test("read-only legacy approval cannot acquire annotations or lose its reply", () => {
+  const source = seed(), old = source.deals[5];
+  Object.assign(old,{delivery:"Old handoff",response:"Old feedback",done:true});
+  const saved=structuredClone(source);
+  assert.throws(()=>annotate(old,overview(old)[0].versions[0].key,"","private"));
+  assert.deepEqual(source,saved);
+  for(const partial of [{done:false},{response:"edited"},{delivery:"edited"}]){
+    const next=structuredClone(saved);
+    Object.assign(next.deals[5],partial);
+    assert.throws(()=>protectReviews(saved,next));
+  }
+  old.done=false;
+  const pending=structuredClone(source);
+  reviewVersion(source,6,0,overview(old)[0].versions[0].key,"approved","valid approval");
+  protectReviews(pending,validate(source));
+});
